@@ -1,0 +1,11 @@
+services:
+  mobilite-dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    container_name: mobilite-montreal-dashboard
+    ports:
+      - "8502:8501"
+    volumes:
+      - ./data:/app/data:ro,z
+    restart: unless-stopped

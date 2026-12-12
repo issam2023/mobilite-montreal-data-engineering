@@ -1,0 +1,23 @@
+Mobilite Montreal — Sprint 2
+Local validation environment: Fedora Linux
+Python environment: vanier-sprint1
+
+Notebook:
+- File: notebooks/pipeline_walkthrough_executed.ipynb
+- Cells: 25
+- Execution errors: 0
+
+Automated tests:
+- 6 passed
+- 1 skipped
+- Reason: ground truth not distributed
+- Location: tests/test_pipeline.py:69
+
+Python compilation:
+- src/*.py: successful
+- tests/*.py: successful
+- streamlit_app/app.py: successful
+
+Deployment:
+- Local Fedora deployment
+- No GCP deployment claimed

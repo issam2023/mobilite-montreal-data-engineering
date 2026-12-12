@@ -1,72 +1,85 @@
-# Deploying the pipeline on GCP — two paths
+# Local deployment and operations guide (Fedora Linux)
 
-The pipeline is a **batch job**: it runs, processes new files and weather for a month, loads the marts, writes its run log, and exits with code 0 (ok) or 1 (stopped by a quality gate or schema drift). That exit code is what the scheduler alerts on.
+## Deployment status
 
-Prerequisites: a GCP project with billing, `gcloud` authenticated, `MONGODB_URI` and `DATABASE_URL` working locally (`python -m src.run_pipeline --sample` succeeds), and the sample data pushed to a bucket:
+The instructor approved a local deployment for this project. The submitted implementation runs on Fedora Linux. This guide documents the local implementation and does not represent a completed GCP deployment.
 
-```bash
-gcloud storage buckets create gs://<project>-mobilite --location=northamerica-northeast1
-gcloud storage cp -r data/bronze/bixi data/bronze/weather gs://<project>-mobilite/bronze/
-```
-
-## Path A — without Docker: Compute Engine VM + cron
-
-```bash
-gcloud compute instances create mobilite-etl --machine-type=e2-medium --zone=northamerica-northeast1-a \
-  --image-family=debian-12 --image-project=debian-cloud --scopes=storage-ro
-gcloud compute ssh mobilite-etl --zone=northamerica-northeast1-a
-# on the VM
-sudo apt-get update && sudo apt-get install -y python3-venv git
-git clone https://github.com/<you>/<repo>.git && cd <repo>
-python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
-cat > .env <<EOF
-MONGODB_URI=...
-DATABASE_URL=...
-EOF
-gcloud storage cp -r gs://<project>-mobilite/bronze/* data/bronze/      # pull raw files
-python -m src.run_pipeline --sample                                     # first full run
-# schedule: 1st of every month at 06:15, log to data/logs
-crontab -e
-# 15 6 1 * * cd /home/$USER/<repo> && .venv/bin/python -m src.run_pipeline --season $(date +\%Y) --month $(date -d "last month" +\%m) >> data/logs/cron.log 2>&1
-```
-
-What you had to do by hand: install Python, clone, create the venv, write the `.env`, pull the data, edit the crontab, and remember that the VM costs money 24/7 even though the job runs 15 minutes a month. Note each of these in the comparison table.
-
-## Path B — with Docker: Cloud Run Job + Cloud Scheduler
-
-```bash
-gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudscheduler.googleapis.com secretmanager.googleapis.com
-# secrets
-printf '%s' "$MONGODB_URI"  | gcloud secrets create mobilite-mongo --data-file=-
-printf '%s' "$DATABASE_URL" | gcloud secrets create mobilite-pg    --data-file=-
-# build + create the job (source build: Cloud Build uses the Dockerfile)
-gcloud run jobs deploy mobilite-etl --source . --region northamerica-northeast1 \
-  --set-secrets MONGODB_URI=mobilite-mongo:latest,DATABASE_URL=mobilite-pg:latest \
-  --set-env-vars GCS_BUCKET=<project>-mobilite \
-  --args="--season,2024,--month,6" --task-timeout=30m --memory=2Gi --max-retries=1
-gcloud run jobs execute mobilite-etl --region northamerica-northeast1 --wait   # run once, watch the logs
-# schedule: 1st of every month 06:15 (Montréal time)
-gcloud scheduler jobs create http mobilite-etl-monthly --location northamerica-northeast1 \
-  --schedule="15 6 1 * *" --time-zone="America/Toronto" \
-  --uri="https://northamerica-northeast1-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/<project>/jobs/mobilite-etl:run" \
-  --http-method POST --oauth-service-account-email <project-number>-compute@developer.gserviceaccount.com
-```
-
-The container is built once, runs only when triggered, scales to zero, and the secrets never touch the image. Exit code 1 marks the execution as failed in the console; add an alerting policy on `run.googleapis.com/job/completed_execution_count` with `result=failed`.
-
-Bronze files in the container: the job's disk is ephemeral. Either download the month's file at run time (`src/download_bixi.py`) or mount / copy from the bucket (`gcloud storage cp` in an entrypoint script, or `gcsfuse`). Say which you chose and why in the README.
-
-## Comparison table to fill in (README)
-
-| | Path A (VM + cron) | Path B (Cloud Run Job + Scheduler) |
+| Component | Submitted local implementation | Evidence/location |
 |---|---|---|
-| Steps done by hand | | |
-| Time to redeploy after a code change | | |
-| What runs when nothing is scheduled (and what it costs) | | |
-| Where the secrets live | | |
-| How you know a run failed | | |
-| What breaks if Python or a library is upgraded on the host | | |
+| Runtime | Fedora Linux, Conda environment `vanier-sprint1`, Python 3.12.16 | Student terminal execution |
+| Orchestration | Manual CLI invocation of `python -m src.run_pipeline` | `src/run_pipeline.py`, executed notebook |
+| Bronze files | Local files in `data/bronze/` | Project data directory |
+| Bronze operational records | JSONL fallback in `data/bronze/_mongo_fallback/` | `src/storage.py` |
+| Silver | Parquet partitions in `data/silver/` | `src/silver.py` |
+| Gold | SQLite database `data/gold.db` | `src/storage.py`, `src/gold.py` |
+| Dashboard | Streamlit container via Docker Compose | `docker-compose.dashboard.yml` |
+| Recurring schedule | Not configured; pipeline runs are manually triggered | Not claimed as completed |
+| Cloud deployment | Not performed | Instructor-approved local scope |
 
-## Idempotency check (both paths)
+## 1. Prepare the local environment
 
-Run the same month twice. Row counts in `gold.daily_rides` and `gold.station_day` for that month must not change, and `ops.pipeline_runs` must show two runs. If counts double, your load is append-only — fix the delete-insert.
+```bash
+conda activate vanier-sprint1
+cd "$HOME/Projects/Mobilite_Montreal/Sprint-2 - Data Engineering"
+pip install -r requirements.txt
+```
+
+The project reads optional environment variables from the process environment and from a root `.env` file if present. Keep secrets out of source control. With `MONGODB_URI` unset, Bronze metadata uses JSONL. With `DATABASE_URL` unset, Gold uses SQLite. These are the backends used by the submitted local execution.
+
+## 2. Run a season
+
+```bash
+python -m src.run_pipeline --season 2021 --skip-weather
+python -m src.run_pipeline --season 2023 --skip-weather
+python -m src.run_pipeline --season 2024 --skip-weather
+```
+
+`--skip-weather` avoids an API request and uses weather already present in the project. To fetch weather for a selected month, omit `--skip-weather` and supply a month:
+
+```bash
+python -m src.run_pipeline --season 2024 --month 6
+```
+
+This weather-enabled command requires internet access. The CLI returns exit code 0 for a successful run and exit code 1 for a stopped/failed run. The orchestration entry point is a CLI; no recurring scheduler was configured for the submitted project.
+
+## 3. Recompute drift reports
+
+```bash
+python -m src.run_pipeline --drift 2021 2023
+python -m src.run_pipeline --drift 2023 2024
+```
+
+## 4. Run automated checks
+
+```bash
+python -m pytest -q -rs
+python -m py_compile src/*.py tests/*.py streamlit_app/app.py
+```
+
+Recorded student test result: **6 passed, 1 skipped**. The skipped test is `tests/test_pipeline.py:69`, with reason `ground truth not distributed`; it requires the instructor ground-truth file `tests/ground_truth/ground_truth_sprint2.json`. Do not remove the skip or claim seven passing tests.
+
+## 5. Start the local dashboard (optional)
+
+The included Compose file starts the Streamlit dashboard only. It mounts the project `data/` directory read-only:
+
+```bash
+docker compose -f docker-compose.dashboard.yml up --build
+```
+
+Open `http://localhost:8502`. Stop it with `Ctrl+C`, or run `docker compose -f docker-compose.dashboard.yml down` from another terminal.
+
+The root `Dockerfile` builds a pipeline image, but the submitted orchestration evidence is the local Fedora CLI run. Do not describe the pipeline image as a deployed Cloud Run Job.
+
+## 6. Operations and production work not completed
+
+The following are recommendations, not completed deployment features:
+
+- Configure a system scheduler only if recurring unattended runs are required; document schedule, timezone, logs, and failure notification.
+- Back up `data/gold.db` and retain raw source files with checksums.
+- Add centralized log retention and alerting for failed runs and quality gates.
+- Move credentials to a secrets manager if remote services are introduced.
+- If migrating to cloud infrastructure, test storage paths, credentials, retry semantics, and idempotency again in that target environment.
+
+## 7. Idempotency evidence
+
+The executed notebook reloads Gold twice from the existing Silver data and compares row counts for all four Gold marts. The recorded counts remain stable across the two consecutive loads. This is the evidence for the submitted local run; re-run the notebook after any changes to the transformation or load code.
