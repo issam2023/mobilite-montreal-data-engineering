@@ -1,142 +1,207 @@
-# Sprint 2 — Mobilité Montréal: BIXI + Weather Data Pipeline
+# Mobilité Montréal — BIXI & Weather Data Engineering Pipeline
 
 **Course:** 420-977-VA · AI Development Project · LEA.EU Data Science & AI · Vanier College  
 **Instructor:** Steve Ataky, Ph.D.  
 **Student:** Abdelhafid Masmi  
-**Deployment scope:** Local Fedora Linux deployment, approved by the instructor. Cloud deployment is not claimed.
+**Deployment:** Local Fedora Linux — instructor-approved
 
-## 1. Project objective
+A batch data engineering pipeline integrating Montréal BIXI trip records with hourly weather data. The project demonstrates schema adaptation, data quality controls, analytical transformations, idempotent loading, and data drift analysis across three BIXI seasons.
 
-Build a repeatable batch pipeline that combines BIXI open trip data from three historical schema eras with hourly Montréal weather from the Open-Meteo archive. The pipeline implements Bronze, Silver, and Gold layers, schema adaptation, quality checks, idempotent Gold loads, and season-to-season drift analysis.
+---
 
-## 2. Implemented architecture and storage
+## Project Overview
 
-The submitted run uses local storage:
+The pipeline processes BIXI open trip data from 2021, 2023, and 2024, combines it with Montréal weather data, and organizes the results into three layers:
 
-- **Sources:** BIXI seasonal CSV files and Open-Meteo hourly weather JSON.
-- **Bronze:** original BIXI/weather files under `data/bronze/`; manifest, raw-weather, DQ, and run records use the local JSONL fallback under `data/bronze/_mongo_fallback/`.
-- **Silver:** cleaned, validated Parquet under `data/silver/rides/season=YYYY/month=MM/` and `data/silver/weather/`.
-- **Gold:** SQLite database at `data/gold.db`. SQLite table names use underscores (for example, `gold_daily_rides`) because SQLite does not support PostgreSQL schemas.
-- **Consumers:** the Streamlit dashboard reads the local Gold SQLite database.
+- **Bronze:** Original source files and operational records.
+- **Silver:** Cleaned and validated Parquet datasets.
+- **Gold:** Analytical marts stored in SQLite for dashboard consumption.
 
-The code also contains optional MongoDB and PostgreSQL backends selected through environment variables. Those remote services were not used for the submitted local run. The pipeline Dockerfile is provided as a container build option; the included Compose file runs the Streamlit dashboard locally. No Cloud Run, Cloud Scheduler, Compute Engine, or GCP deployment is claimed.
+The implementation was executed locally on Fedora Linux, as approved by the instructor. This repository does not claim a completed GCP deployment.
 
-See [`docs/architecture.svg`](docs/architecture.svg) and [`docs/deploy_guide.md`](docs/deploy_guide.md).
+## Architecture
 
-## 3. Repository layout
+![Mobilité Montréal data pipeline architecture](docs/architecture.svg)
 
-```text
-.
-├── data/
-│   ├── bronze/                 # raw BIXI/weather and local JSONL operational records
-│   ├── silver/                 # cleaned Parquet partitions
-│   └── gold.db                 # local SQLite marts and operational tables
-├── docs/                       # assignment brief, roadmap, architecture, deployment guide
-├── notebooks/
-│   ├── 00_student_template.ipynb
-│   ├── pipeline_walkthrough.ipynb
-│   └── pipeline_walkthrough_executed.ipynb
-├── sql/schema.sql              # PostgreSQL reference DDL (optional backend)
-├── src/                        # bronze, schema registry, silver, gold, drift, orchestration
-├── streamlit_app/app.py        # dashboard
-├── tests/test_pipeline.py
-├── Dockerfile                  # optional pipeline container image
-├── Dockerfile.dashboard       # Streamlit dashboard image
-└── docker-compose.dashboard.yml
-```
+| Layer | Implementation | Purpose |
+|---|---|---|
+| Sources | BIXI CSV and Open-Meteo weather JSON | Mobility and weather data |
+| Bronze | Local files and JSONL operational records | Source preservation and operational records |
+| Silver | Partitioned Parquet | Cleaning, normalization and validation |
+| Gold | SQLite (`data/gold.db`) | Analytical marts |
+| Consumer | Streamlit dashboard | Mobility and weather exploration |
 
-## 4. Environment and local setup
+See [Architecture](docs/architecture.svg) and the [Local deployment guide](docs/deploy_guide.md).
 
-The submitted execution was performed on Fedora Linux in the `vanier-sprint1` Conda environment with Python 3.12.16.
+## Processing Results
 
-```bash
-conda activate vanier-sprint1
-cd "$HOME/Projects/Mobilite_Montreal/Sprint-2 - Data Engineering"
-pip install -r requirements.txt
-```
+Three BIXI seasons were processed:
 
-No cloud credentials are required for the local fallback. If `MONGODB_URI` is empty, the Bronze operational store uses JSONL. If `DATABASE_URL` is empty, Gold uses SQLite at `data/gold.db`. Do not commit credentials or a populated `.env` file.
-
-## 5. Run the pipeline
-
-From the project root, with the environment activated:
-
-```bash
-# Process local BIXI files and already-downloaded weather JSON without fetching weather
-python -m src.run_pipeline --season 2021 --skip-weather
-python -m src.run_pipeline --season 2023 --skip-weather
-python -m src.run_pipeline --season 2024 --skip-weather
-
-# Drift reports from the processed Silver seasons
-python -m src.run_pipeline --drift 2021 2023
-python -m src.run_pipeline --drift 2023 2024
-
-# Run tests and syntax compilation
-python -m pytest -q -rs
-python -m py_compile src/*.py tests/*.py streamlit_app/app.py
-```
-
-For a new season, obtain the BIXI source files and process them using the documented downloader and pipeline. A weather-enabled run requires internet access to the Open-Meteo archive API. The `--sample` option processes files already present in the Bronze directories; it does not generate instructor sample data.
-
-## 6. Submitted execution evidence
-
-The executed notebook and local Gold database record the following results for seasons 2021, 2023, and 2024:
-
-| Season | BIXI input rows | Silver output rows |
-|---:|---:|---:|
+| Season | Input rides | Silver rides |
+|---|---:|---:|
 | 2021 | 5,566,351 | 5,481,219 |
 | 2023 | 11,790,840 | 11,523,690 |
 | 2024 | 13,275,326 | 13,028,484 |
 | **Total** | **30,632,517** | **30,033,393** |
 
-The review ZIP is intentionally compact: it includes the Gold database and one representative Silver ride partition for each season, not the complete multi-gigabyte Bronze/Silver datasets. The complete datasets remain in the original Fedora project folder. Copy the full `data/` directory from that project into the final submission repository if the instructor expects all raw and cleaned partitions to be submitted.
+### Gold Analytical Marts
 
-Gold SQLite table row counts recorded in the executed run:
-
-| Gold mart | Rows |
+| Gold table | Rows |
 |---|---:|
 | `gold_daily_rides` | 851 |
 | `gold_hourly_profile` | 72 |
 | `gold_station_day` | 543,243 |
 | `gold_weather_daily` | 732 |
 
-Two consecutive Gold reloads were checked; all four Gold mart row counts remained unchanged. Two drift comparisons are included: 2021→2023 and 2023→2024. Interpret station-mix changes cautiously because station keys differ between historical code-based and newer name-based formats. Observed association between weather and rides does not establish causation.
+Two consecutive Gold reloads were checked. Row counts remained unchanged across all four marts, providing evidence of idempotent loading.
 
-### Automated test result
+### Data Drift Analysis
 
-The student's Fedora environment returned:
+Two season comparisons are included:
+
+- **2021 → 2023:** Comparison across historical schema eras.
+- **2023 → 2024:** Comparison within the newer schema era.
+
+The analysis examines schema changes, ride duration, hourly patterns, station mix, weekday distribution, and daily volume. Station comparisons require caution because station identifiers differ across historical formats.
+
+## Repository Structure
 
 ```text
-6 passed, 1 skipped
-SKIPPED [1] tests/test_pipeline.py:69: ground truth not distributed
+.
+├── docs/
+│   ├── architecture.svg
+│   ├── deploy_guide.md
+│   ├── LOCAL_VALIDATION.txt
+│   ├── Sprint2_Brief_Mobilite_Montreal.pdf
+│   └── Sprint2_Roadmap_interactive.html
+├── notebooks/
+│   ├── 00_student_template.ipynb
+│   └── pipeline_walkthrough_executed.ipynb
+├── sql/
+├── src/
+├── streamlit_app/
+├── tests/
+├── .env.example
+├── .gitignore
+├── Dockerfile
+├── Dockerfile.dashboard
+├── docker-compose.dashboard.yml
+├── LIMITATIONS.md
+├── README.md
+├── requirements.txt
+└── requirements-dashboard.txt
 ```
 
-The skipped test is conditional on `tests/ground_truth/ground_truth_sprint2.json`, which was not distributed. The skip is disclosed rather than bypassed. Python syntax compilation completed without errors.
+## Local Setup
 
-## 7. Local dashboard
+The submitted pipeline was executed on Fedora Linux using Python 3.12.16 in the Conda environment `vanier-sprint1`.
 
-The dashboard is a separate Streamlit service and reads `data/gold.db`. Start it with Docker Compose from the project root:
+Activate the environment and install dependencies:
+
+```bash
+conda activate vanier-sprint1
+pip install -r requirements.txt
+pip install -r requirements-dashboard.txt
+```
+
+The local implementation uses:
+
+- JSONL for Bronze operational records when `MONGODB_URI` is not configured.
+- SQLite for Gold when `DATABASE_URL` is not configured.
+- Local files for Bronze and Silver storage.
+
+The `.env.example` file documents optional configuration. Never commit real credentials or a populated `.env` file.
+
+## Run the Pipeline
+
+The pipeline entry point is:
+
+```bash
+python -m src.run_pipeline --help
+```
+
+Use the available command-line options to select seasons, process weather data, and generate drift reports. See the executed notebook and [deployment guide](docs/deploy_guide.md) for the documented workflow.
+
+## Run the Dashboard
+
+Start the local Streamlit dashboard using Docker Compose:
 
 ```bash
 docker compose -f docker-compose.dashboard.yml up --build
 ```
 
-Then open `http://localhost:8502`. The Compose file mounts `./data` read-only into the dashboard container. This is a local dashboard deployment; it is not a cloud deployment.
+Open:
 
-## 8. Design decisions
+**http://localhost:8502**
 
-1. **Keep large ride facts out of MongoDB.** Parquet is used for analytical ride data; the Bronze operational fallback stores manifests and raw API/operational records.
-2. **Partition Silver by season and month.** This keeps the normalized ride dataset organized for incremental reads and reprocessing.
-3. **Stop on unknown schemas.** An unrecognized header raises `SchemaDriftError` instead of silently assigning incorrect columns.
-4. **Use delete-and-reload logic for Gold partitions.** Re-running the same source partitions should replace, not duplicate, their aggregates; the notebook records the repeated-load count check.
-5. **Apply quality gates before publishing trusted Silver output.** Invalid data should stop processing or be recorded through explicit cleaning rules rather than silently pass.
+The dashboard container mounts the local `data/` directory as read-only and reads the Gold SQLite database.
 
-## 9. Data sources, licences, and privacy
+Stop the dashboard:
 
-- BIXI Montréal open data: CC BY 4.0; attribute the Ville de Montréal source when redistributing derived material.
-- Open-Meteo archive API: CC BY 4.0.
-- The pipeline uses trip and weather datasets; no direct personal identifiers are required for the analytical marts. Do not attempt to infer rider identity or trip purpose.
+```bash
+docker compose -f docker-compose.dashboard.yml down
+```
 
-## 10. Known limitations
+The dashboard is locally containerized. The pipeline itself was executed through the Fedora command-line interface. No recurring scheduler or cloud deployment is claimed as completed.
 
-See [`LIMITATIONS.md`](LIMITATIONS.md). Important limitations include the loss of member/non-member information in newer source eras, station-key comparability across eras, and the inability to infer causal weather effects from observational data.
+## Tests and Validation
+
+Run automated tests:
+
+```bash
+python -m pytest -q -rs
+```
+
+Run Python syntax compilation:
+
+```bash
+python -m py_compile src/*.py tests/*.py streamlit_app/app.py
+```
+
+Recorded Fedora test result:
+
+```text
+6 passed, 1 skipped
+```
+
+The skipped test is located at `tests/test_pipeline.py:69`. It requires `tests/ground_truth/ground_truth_sprint2.json`, which was not distributed. The test was not bypassed.
+
+The executed notebook contains 25 cells and was verified with zero recorded execution errors.
+
+See [LOCAL_VALIDATION.txt](docs/LOCAL_VALIDATION.txt) for the validation record.
+
+## Design Decisions
+
+1. **Parquet for analytical ride data:** Large ride datasets are stored in columnar Parquet files.
+2. **Season and month partitioning:** Silver ride data is organized by season and month.
+3. **Explicit schema adaptation:** Unknown source schemas raise a `SchemaDriftError` instead of being silently interpreted.
+4. **Idempotent Gold loading:** Gold partitions are replaced during reloads to prevent duplicate aggregates.
+5. **Quality gates before trusted output:** Cleaning rules and validation checks are applied before data is published to Silver.
+
+## Data Sources and Licensing
+
+- **BIXI Montréal open data:** CC BY 4.0.
+- **Open-Meteo archive API:** CC BY 4.0.
+
+Attribute the original data providers when redistributing derived material.
+
+The analytical pipeline uses trip and weather data. It does not require direct personal identifiers and does not attempt to infer rider identity or trip purpose.
+
+## Limitations and Future Improvements
+
+The current datasets cannot establish why a rider chose BIXI, whether a bike was available at a particular moment, or whether weather caused a change in ridership.
+
+Useful additional data would include:
+
+- Stable ride identifiers across releases.
+- Station identifier crosswalks across years.
+- Bike type and e-bike indicators.
+- Dock capacity and historical station availability.
+- Station opening, closure, relocation, and maintenance records.
+- Versioned data dictionaries and schema-change notices.
+
+See [LIMITATIONS.md](LIMITATIONS.md) for further details.
+
+---
+
+**Project status:** Local pipeline executed and validated on Fedora Linux. This repository contains source code, documentation, dashboard, tests, and the executed notebook. Large raw and processed datasets are retained locally and excluded from ordinary Git version control.
