@@ -418,8 +418,10 @@ if page == "Executive Overview":
 
     heading("Platform inventory")
     inventory = pd.DataFrame({
-        "Data mart": list(tables.keys()),
-        "Rows": [len(df) for df in tables.values()]
+        "Data mart": [name for name, df in tables.items()
+                      if isinstance(df, pd.DataFrame)],
+        "Rows": [len(df) for df in tables.values()
+                 if isinstance(df, pd.DataFrame)]
     })
     st.dataframe(inventory, use_container_width=True, hide_index=True)
 
