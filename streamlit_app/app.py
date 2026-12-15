@@ -124,10 +124,22 @@ def load_tables():
     if engine is None:
         return {}
     with engine.connect() as con:
-        return {
-            name: pd.read_sql_query(f"SELECT * FROM {name}", con)
-            for name in TABLE_NAMES
-        }
+        tables = {}
+        for name in TABLE_NAMES:
+            if name == "gold.station_day":
+                tables[name] = pd.read_sql_query(
+                    """SELECT station_key,
+                              SUM(departures + arrivals) AS ride_count
+                       FROM gold.station_day
+                       GROUP BY station_key
+                       ORDER BY ride_count DESC
+                       LIMIT 20""", con)
+                tables["station_count"] = pd.read_sql_query(
+                    "SELECT COUNT(*) AS n FROM gold.station_day", con
+                ).iloc[0, 0]
+            else:
+                tables[name] = pd.read_sql_query(f"SELECT * FROM {name}", con)
+        return tables
 
 tables = load_tables()
 
@@ -197,6 +209,7 @@ if not tables:
 daily = get_table("gold.daily_rides")
 hourly = get_table("gold.hourly_profile")
 stations = get_table("gold.station_day")
+station_count = tables.get("station_count", 0)
 weather = get_table("gold.weather_daily")
 dq = get_table("ops.dq_results")
 registry = get_table("ops.schema_registry")
@@ -344,7 +357,7 @@ if page == "Executive Overview":
     c = st.columns(4)
     with c[0]: kpi("TOTAL DAILY RIDES", fmt(total_rides), "Sum of daily Gold records")
     with c[1]: kpi("DAILY RECORDS", fmt(len(daily)), "Gold daily mart")
-    with c[2]: kpi("STATION-DAY RECORDS", fmt(len(stations)), "Station-level mart")
+    with c[2]: kpi("STATION-DAY RECORDS", fmt(station_count), "Station-level mart")
     with c[3]: kpi("WEATHER RECORDS", fmt(len(weather)), "Daily weather mart")
 
     heading("Daily mobility activity", "Ride volume over the available reporting period.")
@@ -620,9 +633,8 @@ elif page == "Station Intelligence":
         st.warning("Station-day Gold mart is empty.")
     else:
         s = stations.copy()
-        station = find_col(s, ["station_name", "start_station_name", "station_id",
-                               "start_station_id", "station"])
-        value = find_col(s, ["ride_count", "total_rides", "departures", "rides"])
+        station = find_col(s, ["station_key"])
+        value = find_col(s, ["ride_count"])
         if station and value:
             s[value] = num(s[value])
             top = (s.groupby(station, dropna=False)[value]
@@ -637,8 +649,8 @@ elif page == "Station Intelligence":
         else:
             st.info("Station or ride-count columns could not be identified. Showing source records.")
         with st.expander("Explore station-day records"):
-            st.dataframe(s.head(1000), use_container_width=True, hide_index=True)
-            st.caption("Showing up to 1,000 station-day records.")
+            st.dataframe(s, use_container_width=True, hide_index=True)
+            st.caption("Showing the 20 stations with the highest combined arrivals and departures.")
 
 # ---------- WEATHER ----------
 elif page == "Weather Insights":
