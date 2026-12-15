@@ -478,6 +478,8 @@ elif page == "Data Engineering":
 
     inventory = []
     for name, frame in tables.items():
+        if not isinstance(frame, pd.DataFrame):
+            continue
         inventory.append({
             "Table": name,
             "Rows": len(frame),
@@ -705,8 +707,10 @@ elif page == "Data Quality":
 
     st.markdown("#### Available tables")
     st.dataframe(
-        pd.DataFrame({"Table": list(tables.keys()),
-                      "Rows": [len(x) for x in tables.values()]}),
+        pd.DataFrame({
+            "Table": [name for name, x in tables.items() if isinstance(x, pd.DataFrame)],
+            "Rows": [len(x) for x in tables.values() if isinstance(x, pd.DataFrame)]
+        }),
         use_container_width=True, hide_index=True
     )
 
