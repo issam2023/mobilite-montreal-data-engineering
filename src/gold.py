@@ -101,17 +101,37 @@ def load_gold(seasons: list[int] | None = None) -> dict:
     # ops tables from the bronze store
     man = pd.DataFrame(bronze_db()["file_manifest"].find({}))
     if not man.empty:
-        man = man.drop(columns=[c for c in ["_id"] if c in man.columns])
-        for c in man.columns:
-            man[c] = man[c].map(
-                lambda v: json.dumps(v, default=str)
-                if isinstance(v, (list, dict, tuple)) else v
-            )
+        man = man.drop(columns=["_id"], errors="ignore")
+
+        registry_columns = [
+            "file_name", "path", "kind", "sha256", "size_bytes", "columns",
+            "schema_era", "registered_at", "processed", "rows_in", "rows_out",
+            "processed_at",
+        ]
+        if not storage.IS_SQLITE:
+            registry_columns += ["url", "members", "fetched_at", "season"]
+
+        for col in registry_columns:
+            if col not in man.columns:
+                man[col] = None
+
+        for col in ("columns", "members"):
+            if col in man.columns:
+                man[col] = man[col].map(
+                    lambda v: json.dumps(v, default=str)
+                    if isinstance(v, (list, dict, tuple)) else v
+                )
+
+        man = man[registry_columns]
         eng = gold_engine()
         with eng.begin() as con:
-            try: con.execute(text(f"DELETE FROM {qualify('ops.schema_registry')}"))
-            except Exception: pass
-        man.to_sql("schema_registry", eng, schema=None if storage.IS_SQLITE else "ops", if_exists="append", index=False) if not storage.IS_SQLITE else man.to_sql("ops_schema_registry", eng, if_exists="append", index=False)
+            con.execute(text(f"DELETE FROM {qualify('ops.schema_registry')}"))
+
+        if storage.IS_SQLITE:
+            man.to_sql("ops_schema_registry", eng, if_exists="append", index=False)
+        else:
+            man.to_sql("schema_registry", eng, schema="ops", if_exists="append", index=False)
+
         counts["ops.schema_registry"] = len(man)
     dq = pd.DataFrame(bronze_db()["dq_results"].find({}))
     if not dq.empty:

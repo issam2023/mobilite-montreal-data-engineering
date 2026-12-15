@@ -1,12 +1,23 @@
-import sqlite3
-from pathlib import Path
+import os
 
 import pandas as pd
+from sqlalchemy import create_engine
+from dotenv import load_dotenv
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-DB = Path("/app/data/gold.db")
+load_dotenv()
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+TABLE_NAMES = [
+    "gold.daily_rides",
+    "gold.hourly_profile",
+    "gold.station_day",
+    "gold.weather_daily",
+    "ops.dq_results",
+    "ops.schema_registry",
+]
 
 st.set_page_config(
     page_title="Data Engineering | Mobilité Montréal",
@@ -101,17 +112,21 @@ footer {visibility:hidden;}
 """, unsafe_allow_html=True)
 
 # ---------- DATA ----------
-@st.cache_data
+@st.cache_resource
+def get_engine():
+    if not DATABASE_URL:
+        return None
+    return create_engine(DATABASE_URL, pool_pre_ping=True)
+
+@st.cache_data(ttl=300)
 def load_tables():
-    if not DB.is_file():
+    engine = get_engine()
+    if engine is None:
         return {}
-    with sqlite3.connect(DB) as con:
-        names = pd.read_sql(
-            "SELECT name FROM sqlite_master WHERE type='table'", con
-        )["name"].tolist()
+    with engine.connect() as con:
         return {
-            n: pd.read_sql_query(f'SELECT * FROM "{n}"', con)
-            for n in names
+            name: pd.read_sql_query(f"SELECT * FROM {name}", con)
+            for name in TABLE_NAMES
         }
 
 tables = load_tables()
@@ -171,16 +186,20 @@ def heading(title, subtitle=None):
     if subtitle:
         st.caption(subtitle)
 
-if not tables:
-    st.error("Gold database not found at /app/data/gold.db.")
+if not DATABASE_URL:
+    st.error("DATABASE_URL is not configured.")
     st.stop()
 
-daily = get_table("gold_daily_rides")
-hourly = get_table("gold_hourly_profile")
-stations = get_table("gold_station_day")
-weather = get_table("gold_weather_daily")
-dq = get_table("ops_dq_results")
-registry = get_table("ops_schema_registry")
+if not tables:
+    st.error("Could not load Gold tables from Neon PostgreSQL.")
+    st.stop()
+
+daily = get_table("gold.daily_rides")
+hourly = get_table("gold.hourly_profile")
+stations = get_table("gold.station_day")
+weather = get_table("gold.weather_daily")
+dq = get_table("ops.dq_results")
+registry = get_table("ops.schema_registry")
 
 daily_date = find_col(daily, ["date", "ride_date", "day", "started_at"])
 daily_rides = find_col(daily, ["ride_count", "total_rides", "rides_count", "rides"])
@@ -203,7 +222,7 @@ st.sidebar.markdown("**Instructor**")
 st.sidebar.caption("Steve Ataky, Ph.D.")
 st.sidebar.divider()
 st.sidebar.caption("BIXI DATA · 2021 / 2023 / 2024")
-st.sidebar.caption("Local Docker deployment")
+st.sidebar.caption("Neon PostgreSQL · Cloud database")
 
 # ---------- HEADER ----------
 st.markdown("""
@@ -300,8 +319,11 @@ st.markdown("""
   <div style="color:#ffffff;font-weight:750;font-size:16px">
    Prepared by Abdelhafid Masmi
   </div>
-  <div style="color:#b6cbe2;font-size:14px;margin-top:6px">
+  <div style="color:#ffffff;font-weight:750;font-size:16px;margin-top:10px">
    Instructor: Steve Ataky, Ph.D.
+  </div>
+  <div style="color:#b6cbe2;font-size:14px;margin-top:8px">
+   Date: December 14, 2026
   </div>
   <div style="color:#65e2d0;font-size:11px;letter-spacing:1.2px;
    margin-top:17px;font-weight:800">
@@ -436,13 +458,8 @@ elif page == "Data Engineering":
     """, unsafe_allow_html=True)
 
     # Storage inventory
-    heading("02 · Gold Storage Inventory", "Live table inventory from the mounted SQLite database.")
-
-    db_path = Path("/app/data/gold.db")
-    if db_path.exists():
-        st.caption(f"Database file size: {db_path.stat().st_size / (1024*1024):.2f} MB")
-    else:
-        st.warning("Gold database file is unavailable.")
+    heading("02 · Gold Storage Inventory", "Live table inventory from Neon PostgreSQL.")
+    st.caption("Connected to the cloud-hosted Gold database.")
 
     inventory = []
     for name, frame in tables.items():
@@ -450,7 +467,7 @@ elif page == "Data Engineering":
             "Table": name,
             "Rows": len(frame),
             "Columns": len(frame.columns),
-            "Storage": "SQLite"
+            "Storage": "Neon PostgreSQL"
         })
 
     inv = pd.DataFrame(inventory)
@@ -686,7 +703,7 @@ st.markdown(
     "VANIER COLLEGE · DATA ENGINEERING<br>"
     "Designed and developed by <b>Abdelhafid Masmi</b> "
     "· Instructor: <b>Steve Ataky, Ph.D.</b><br>"
-    "Local Docker demonstration · Vanier College"
+    "Date: December 14, 2026 · Local Docker demonstration · Vanier College"
     "</center>",
     unsafe_allow_html=True
 )

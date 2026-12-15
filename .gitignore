@@ -23,3 +23,5 @@ backups/
 
 # Notebook temporary files
 *.tmp
+atlas-credentials.env
+string
