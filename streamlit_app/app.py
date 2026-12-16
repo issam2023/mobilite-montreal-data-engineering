@@ -1,4 +1,5 @@
 import os
+import base64
 
 import pandas as pd
 from sqlalchemy import create_engine
@@ -249,6 +250,9 @@ st.sidebar.divider()
 st.sidebar.caption("BIXI DATA · 2021 / 2023 / 2024")
 st.sidebar.caption("Neon PostgreSQL · Cloud database")
 
+with open(os.path.join(os.path.dirname(__file__), "assets", "bixi_bicycle.png"), "rb") as bike_file:
+    bike_image = base64.b64encode(bike_file.read()).decode("ascii")
+
 # ---------- HEADER ----------
 st.markdown("""
 <div class="hero" style="
@@ -293,42 +297,10 @@ st.markdown("""
  <div style="display:flex;align-items:center;justify-content:center;
   background:linear-gradient(135deg,#163a53,#243b68);
   border-radius:19px;margin:26px 0 22px;padding:12px">
-  <svg viewBox="0 0 900 250" width="100%" role="img"
-   aria-label="Illustration of a modern city bicycle">
-   <defs>
-    <linearGradient id="bikeFrame" x1="0" y1="0" x2="1" y2="1">
-     <stop offset="0%" stop-color="#78f0d7"/>
-     <stop offset="100%" stop-color="#42a9ff"/>
-    </linearGradient>
-   </defs>
-   <g fill="none" stroke="#a7c9df" stroke-width="7" opacity=".9">
-    <circle cx="220" cy="164" r="70"/>
-    <circle cx="680" cy="164" r="70"/>
-   </g>
-   <g fill="none" stroke="url(#bikeFrame)" stroke-width="11"
-    stroke-linecap="round" stroke-linejoin="round">
-    <path d="M220 164 L350 164 L430 55 L520 164 L220 164"/>
-    <path d="M350 164 L520 164 L680 164"/>
-    <path d="M430 55 L520 164"/>
-    <path d="M410 55 L458 55"/>
-    <path d="M520 164 L560 55"/>
-    <path d="M535 55 L590 55"/>
-    <path d="M350 164 L315 80"/>
-   </g>
-   <g fill="none" stroke="#d6e8f5" stroke-width="7" stroke-linecap="round">
-    <path d="M290 72 L340 72"/>
-    <path d="M315 72 L315 91"/>
-    <path d="M535 55 L570 30"/>
-   </g>
-   <circle cx="520" cy="164" r="12" fill="#65e2d0"/>
-   <circle cx="350" cy="164" r="12" fill="#65e2d0"/>
-   <g fill="#65e2d0" opacity=".7">
-    <circle cx="100" cy="55" r="4"/>
-    <circle cx="790" cy="65" r="5"/>
-    <circle cx="750" cy="205" r="3"/>
-    <circle cx="145" cy="215" r="4"/>
-   </g>
-  </svg>
+  <img src="data:image/png;base64,__BIKE_IMAGE__"
+   alt="BIXI bicycle illustration"
+   style="display:block;width:100%;max-height:250px;
+   object-fit:contain;border-radius:12px">
  </div>
  <div style="display:flex;flex-wrap:wrap;gap:9px;margin-bottom:25px">
   <span style="background:#174e50;color:#8af0d9;padding:8px 12px;
@@ -356,7 +328,7 @@ st.markdown("""
   </div>
  </div>
 </div>
-""", unsafe_allow_html=True)
+""".replace("__BIKE_IMAGE__", bike_image), unsafe_allow_html=True)
 
 # ---------- OVERVIEW ----------
 if page == "Executive Overview":
