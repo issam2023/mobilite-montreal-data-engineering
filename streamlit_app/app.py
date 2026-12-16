@@ -172,20 +172,43 @@ def fmt(value):
     except (ValueError, TypeError):
         return "—"
 
-def make_chart(fig, height=390):
+def make_chart(fig, height=390, left=35):
+    text_color = "#eaf3ff"
+    muted_color = "#c5d5e8"
+
     fig.update_layout(
         template="plotly_dark",
         height=height,
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="DM Sans", color="#dceaff"),
-        title=dict(font=dict(size=17, color="#f0f6ff")),
-        margin=dict(l=15,r=15,t=55,b=15),
-        legend=dict(orientation="h", y=-0.22),
-        hoverlabel=dict(bgcolor="#172b43", font_color="white"),
+        font=dict(family="DM Sans", size=14, color=text_color),
+        title=dict(font=dict(size=21, color="#ffffff")),
+        margin=dict(l=left, r=35, t=70, b=75),
+        legend=dict(
+            orientation="h",
+            y=-0.24,
+            font=dict(size=14, color=text_color),
+            title_font=dict(size=13, color=text_color)
+        ),
+        hoverlabel=dict(
+            bgcolor="#172b43",
+            font=dict(size=14, color="white")
+        ),
         xaxis=dict(showgrid=False, zeroline=False),
-        yaxis=dict(gridcolor="#263a52", zeroline=False),
+        yaxis=dict(gridcolor="#405570", zeroline=False),
     )
+
+    fig.update_xaxes(
+        tickfont=dict(size=13, color=muted_color),
+        title_font=dict(size=15, color=text_color),
+        automargin=True
+    )
+    fig.update_yaxes(
+        tickfont=dict(size=13, color=muted_color),
+        title_font=dict(size=15, color=text_color),
+        automargin=True
+    )
+
     st.plotly_chart(fig, use_container_width=True)
 
 def kpi(label, value, note):
@@ -633,7 +656,7 @@ elif page == "Station Intelligence":
                 color=value, color_continuous_scale=["#24506c","#55dbc9"],
                 title="Top 20 stations by recorded activity"
             )
-            make_chart(fig, 620)
+            make_chart(fig, 680, left=190)
         else:
             st.info("Station or ride-count columns could not be identified. Showing source records.")
         with st.expander("View top-20 station aggregates"):
