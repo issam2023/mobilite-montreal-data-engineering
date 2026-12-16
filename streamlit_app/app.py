@@ -137,6 +137,9 @@ def load_tables():
                 tables["station_count"] = pd.read_sql_query(
                     "SELECT COUNT(*) AS n FROM gold.station_day", con
                 ).iloc[0, 0]
+                tables["station_column_count"] = len(
+                    pd.read_sql_query("SELECT * FROM gold.station_day LIMIT 0", con).columns
+                )
             else:
                 tables[name] = pd.read_sql_query(f"SELECT * FROM {name}", con)
         return tables
@@ -210,6 +213,15 @@ daily = get_table("gold.daily_rides")
 hourly = get_table("gold.hourly_profile")
 stations = get_table("gold.station_day")
 station_count = tables.get("station_count", 0)
+
+def inventory_row_count(name, frame):
+    return int(station_count) if name == "gold.station_day" else len(frame)
+
+def inventory_column_count(name, frame):
+    if name == "gold.station_day":
+        return int(tables.get("station_column_count", len(frame.columns)))
+    return len(frame.columns)
+
 weather = get_table("gold.weather_daily")
 dq = get_table("ops.dq_results")
 registry = get_table("ops.schema_registry")
@@ -262,7 +274,7 @@ st.markdown("""
    font-size:12px;
    font-weight:800;
    letter-spacing:.5px">
-   DECEMBER 12, 2026
+   SPRINT 2 · 2026
   </span>
  </div>
  <div style="margin-top:32px">
@@ -420,7 +432,7 @@ if page == "Executive Overview":
     inventory = pd.DataFrame({
         "Data mart": [name for name, df in tables.items()
                       if isinstance(df, pd.DataFrame)],
-        "Rows": [len(df) for df in tables.values()
+        "Rows": [inventory_row_count(name, df) for name, df in tables.items()
                  if isinstance(df, pd.DataFrame)]
     })
     st.dataframe(inventory, use_container_width=True, hide_index=True)
@@ -482,8 +494,8 @@ elif page == "Data Engineering":
             continue
         inventory.append({
             "Table": name,
-            "Rows": len(frame),
-            "Columns": len(frame.columns),
+            "Rows": inventory_row_count(name, frame),
+            "Columns": inventory_column_count(name, frame),
             "Storage": "Neon PostgreSQL"
         })
 
@@ -652,9 +664,12 @@ elif page == "Station Intelligence":
             make_chart(fig, 620)
         else:
             st.info("Station or ride-count columns could not be identified. Showing source records.")
-        with st.expander("Explore station-day records"):
+        with st.expander("View top-20 station aggregates"):
             st.dataframe(s, use_container_width=True, hide_index=True)
-            st.caption("Showing the 20 stations with the highest combined arrivals and departures.")
+            st.caption(
+                f"Top 20 stations by combined arrivals and departures. "
+                f"The complete station-day mart contains {fmt(station_count)} records."
+            )
 
 # ---------- WEATHER ----------
 elif page == "Weather Insights":
@@ -709,7 +724,8 @@ elif page == "Data Quality":
     st.dataframe(
         pd.DataFrame({
             "Table": [name for name, x in tables.items() if isinstance(x, pd.DataFrame)],
-            "Rows": [len(x) for x in tables.values() if isinstance(x, pd.DataFrame)]
+            "Rows": [inventory_row_count(name, x) for name, x in tables.items()
+                      if isinstance(x, pd.DataFrame)]
         }),
         use_container_width=True, hide_index=True
     )
@@ -721,7 +737,7 @@ st.markdown(
     "VANIER COLLEGE · DATA ENGINEERING<br>"
     "Designed and developed by <b>Abdelhafid Masmi</b> "
     "· Instructor: <b>Steve Ataky, Ph.D.</b><br>"
-    "Date: December 14, 2026 · Local Docker demonstration · Vanier College"
+    "Local Docker demonstration · Vanier College"
     "</center>",
     unsafe_allow_html=True
 )
