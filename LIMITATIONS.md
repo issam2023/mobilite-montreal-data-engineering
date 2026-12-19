@@ -3,10 +3,10 @@
 ## What the current marts cannot tell us
 - Why a rider chose BIXI or another transport mode.
 - Whether a bike or dock was available at the exact time someone wanted one.
-- The rider's identity or trip purpose (and these should not be inferred).
+- The rider's identity or trip purpose (these should not be inferred).
 - Whether weather caused a change in ridership; association is not causation.
-- Fully comparable station-level trends across eras where station keys change from codes to normalized names.
-- Member/non-member share after 2021/2022 where the source no longer provides the member flag.
+- Fully comparable station-level trends across eras where station keys change.
+- Member/non-member share in later years where the source no longer provides the member flag.
 
 ## Data to request from BIXI / the City of Montréal
 - A stable native ride identifier across releases.
